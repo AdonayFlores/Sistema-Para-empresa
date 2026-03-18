@@ -1,0 +1,157 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+enum PeriodStatus {
+  OPEN
+  CLOSED
+}
+
+enum JournalEntryStatus {
+  DRAFT
+  POSTED
+  REVERSED
+}
+
+model Company {
+  id            String         @id @default(uuid())
+  name          String
+  taxId         String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  users         User[]
+  accounts      Account[]
+  fiscalPeriods FiscalPeriod[]
+  journalEntries JournalEntry[]
+  auditLogs     AuditLog[]
+}
+
+model Role {
+  id          String           @id @default(uuid())
+  key         String           @unique
+  name        String
+  users       User[]
+  permissions RolePermission[]
+}
+
+model Permission {
+  id    String           @id @default(uuid())
+  key   String           @unique
+  name  String
+  roles RolePermission[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model User {
+  id           String      @id @default(uuid())
+  companyId    String
+  roleId       String
+  fullName     String
+  email        String      @unique
+  passwordHash String
+  isActive     Boolean     @default(true)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  company      Company     @relation(fields: [companyId], references: [id])
+  role         Role        @relation(fields: [roleId], references: [id])
+  entries      JournalEntry[] @relation("JournalEntryCreatedBy")
+  auditLogs    AuditLog[]
+}
+
+model FiscalPeriod {
+  id         String       @id @default(uuid())
+  companyId  String
+  name       String
+  startDate  DateTime
+  endDate    DateTime
+  status     PeriodStatus @default(OPEN)
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+  company    Company      @relation(fields: [companyId], references: [id])
+  entries    JournalEntry[]
+}
+
+model Account {
+  id            String      @id @default(uuid())
+  companyId     String
+  parentId      String?
+  code          String
+  name          String
+  type          AccountType
+  level         Int
+  allowsEntries Boolean     @default(true)
+  isActive      Boolean     @default(true)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  company       Company     @relation(fields: [companyId], references: [id])
+  parent        Account?    @relation("AccountHierarchy", fields: [parentId], references: [id])
+  children      Account[]   @relation("AccountHierarchy")
+  lines         JournalEntryLine[]
+
+  @@unique([companyId, code])
+}
+
+model JournalEntry {
+  id          String             @id @default(uuid())
+  companyId   String
+  periodId    String
+  createdById String
+  date        DateTime
+  reference   String
+  description String
+  status      JournalEntryStatus @default(DRAFT)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  company     Company            @relation(fields: [companyId], references: [id])
+  period      FiscalPeriod       @relation(fields: [periodId], references: [id])
+  createdBy   User               @relation("JournalEntryCreatedBy", fields: [createdById], references: [id])
+  lines       JournalEntryLine[]
+}
+
+model JournalEntryLine {
+  id             String       @id @default(uuid())
+  journalEntryId String
+  accountId      String
+  description    String?
+  debit          Decimal      @db.Decimal(14, 2)
+  credit         Decimal      @db.Decimal(14, 2)
+  createdAt      DateTime     @default(now())
+  journalEntry   JournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
+  account        Account      @relation(fields: [accountId], references: [id])
+}
+
+model AuditLog {
+  id         String    @id @default(uuid())
+  companyId  String?
+  userId     String?
+  action     String
+  entity     String
+  entityId   String?
+  before     String?
+  after      String?
+  ipAddress  String?
+  createdAt  DateTime  @default(now())
+  company    Company?  @relation(fields: [companyId], references: [id])
+  user       User?     @relation(fields: [userId], references: [id])
+}
